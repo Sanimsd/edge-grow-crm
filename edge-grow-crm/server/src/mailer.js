@@ -25,10 +25,17 @@ export async function sendOtpEmail(to, otp, purpose) {
     password_reset: 'Reset your EDGE GROW CRM password'
   };
 
-  await transporter.sendMail({
+  try {
+  const result = await transporter.sendMail({
     from: process.env.MAIL_FROM || process.env.SMTP_USER,
     to,
     subject: subjects[purpose] || 'Your EDGE GROW CRM verification code',
     text: `Your verification code is ${otp}. It expires in 5 minutes. You can use it only once. Do not share this code with anyone.`
   });
+
+  console.log('OTP email accepted by SMTP:', result.messageId);
+} catch (error) {
+  console.error('OTP EMAIL ERROR:', error.code, error.message);
+  throw error;
+}
 }
