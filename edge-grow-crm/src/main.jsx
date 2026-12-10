@@ -95,27 +95,127 @@ const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 function AuthGate(){
  const [token,setToken]=useState(()=>localStorage.getItem('eg_access_token'));
  const [user,setUser]=useState(()=>{try{return JSON.parse(localStorage.getItem('eg_user')||'null')}catch{return null}});
- const [mode,setMode]=useState('login'); const [step,setStep]=useState('form'); const [form,setForm]=useState({name:'',businessName:'',industry:'Local Business',email:'',password:'',otp:''});
- const [notice,setNotice]=useState(''); const [busy,setBusy]=useState(false); const [devOtp,setDevOtp]=useState('');
+ const [mode,setMode]=useState('login');
+ const [loginMethod,setLoginMethod]=useState('password');
+ const [step,setStep]=useState('form');
+ const [form,setForm]=useState({name:'',businessName:'',industry:'Local Business',email:'',password:'',otp:'',newPassword:''});
+ const [notice,setNotice]=useState('');
+ const [busy,setBusy]=useState(false);
+ const [devOtp,setDevOtp]=useState('');
  const update=(key,value)=>setForm(old=>({...old,[key]:value}));
- async function request(path,body){const response=await fetch(`${API_BASE}/auth/${path}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await response.json().catch(()=>({message:'Unexpected server response'}));if(!response.ok)throw new Error(data.message||'Request failed');return data;}
- async function submit(e){e.preventDefault();setBusy(true);setNotice('');try{
-  if(mode==='register'&&step==='form'){const d=await request('register',form);setStep('otp');setNotice(d.message||'OTP sent. Check your email.');setDevOtp(d.devOtp||'');}
-  else if(mode==='register'&&step==='otp'){const d=await request('verify-registration-otp',{email:form.email,otp:form.otp});setStep('pending');setNotice(d.message||'Email verified. Waiting for approval.');setDevOtp('');}
-  else if(mode==='login'&&step==='form'){const d=await request('login', {email:form.email,password:form.password});setStep('otp');setNotice(d.message||'Login OTP sent to your email.');setDevOtp(d.devOtp||'');}
-  else if(mode==='login'&&step==='otp'){const d=await request('verify-login-otp',{email:form.email,otp:form.otp});localStorage.setItem('eg_access_token',d.accessToken);localStorage.setItem('eg_user',JSON.stringify(d.user));setToken(d.accessToken);setUser(d.user);}
- }catch(err){setNotice(err.message)}finally{setBusy(false)}}
- function switchMode(next){setMode(next);setStep('form');setNotice('');setDevOtp('');setForm({name:'',businessName:'',industry:'Local Business',email:'',password:'',otp:''});}
- function logout(){localStorage.removeItem('eg_access_token');localStorage.removeItem('eg_user');setToken(null);setUser(null);switchMode('login')}
- useEffect(()=>{if(!token)return;fetch(`${API_BASE}/auth/me`,{headers:{Authorization:`Bearer ${token}`}}).then(async r=>{if(!r.ok)throw new Error('Session expired');const d=await r.json();setUser(d.user)}).catch(logout)},[]);
+
+ async function request(path,body){
+  const response=await fetch(`${API_BASE}/auth/${path}`,{
+   method:'POST',
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify(body)
+  });
+  const data=await response.json().catch(()=>({message:'Unexpected server response'}));
+  if(!response.ok)throw new Error(data.message||'Request failed');
+  return data;
+ }
+
+ async function submit(e){
+  e.preventDefault();
+  setBusy(true);
+  setNotice('');
+  try{
+   if(mode==='register'&&step==='form'){
+    const d=await request('register',form);
+    setStep('otp');setNotice(d.message||'OTP sent. Check your email.');setDevOtp(d.devOtp||'');
+   }else if(mode==='register'&&step==='otp'){
+    const d=await request('verify-registration-otp',{email:form.email,otp:form.otp});
+    setStep('pending');setNotice(d.message||'Email verified. Waiting for approval.');setDevOtp('');
+   }else if(mode==='login'&&step==='form'&&loginMethod==='password'){
+    const d=await request('login',{email:form.email,password:form.password});
+    setStep('otp');setNotice(d.message||'Login OTP sent to your email.');setDevOtp(d.devOtp||'');
+   }else if(mode==='login'&&step==='form'&&loginMethod==='otp'){
+    const d=await request('login-otp',{email:form.email});
+    setStep('otp');setNotice(d.message||'If this email belongs to an eligible account, a login code will be sent.');setDevOtp(d.devOtp||'');
+   }else if(mode==='login'&&step==='otp'){
+    const d=await request('verify-login-otp',{email:form.email,otp:form.otp});
+    localStorage.setItem('eg_access_token',d.accessToken);
+    localStorage.setItem('eg_user',JSON.stringify(d.user));
+    setToken(d.accessToken);setUser(d.user);
+   }else if(mode==='forgot'&&step==='form'){
+    const d=await request('forgot-password',{email:form.email});
+    setStep('reset');setNotice(d.message||'If an eligible account exists, a reset code will be sent.');setDevOtp(d.devOtp||'');
+   }else if(mode==='forgot'&&step==='reset'){
+    const d=await request('reset-password',{email:form.email,otp:form.otp,newPassword:form.newPassword});
+    setMode('login');setLoginMethod('password');setStep('form');
+    setForm(old=>({...old,password:'',otp:'',newPassword:''}));
+    setNotice(d.message||'Password reset successfully. Please sign in.');
+    setDevOtp('');
+   }
+  }catch(err){setNotice(err.message)}
+  finally{setBusy(false)}
+ }
+
+ function switchMode(next){
+  setMode(next);setLoginMethod('password');setStep('form');setNotice('');setDevOtp('');
+  setForm({name:'',businessName:'',industry:'Local Business',email:'',password:'',otp:'',newPassword:''});
+ }
+ function logout(){
+  localStorage.removeItem('eg_access_token');localStorage.removeItem('eg_user');
+  setToken(null);setUser(null);switchMode('login');
+ }
+
+ useEffect(()=>{
+  if(!token)return;
+  fetch(`${API_BASE}/auth/me`,{headers:{Authorization:`Bearer ${token}`}})
+   .then(async r=>{if(!r.ok)throw new Error('Session expired');const d=await r.json();setUser(d.user)})
+   .catch(logout);
+ },[]);
+
  if(token&&user)return <DashboardApp currentUser={user} onLogout={logout}/>;
- if(step==='pending')return <div className="auth-shell"><div className="auth-card auth-status"><div className="auth-brand-mark">EG</div><span className="auth-eyebrow">EDGE GROW CRM</span><h1>Application submitted</h1><p>Your email has been verified. Your business account is waiting for Super Admin approval. We’ll enable access after review.</p><div className="auth-status-pill">Pending approval</div><button className="auth-link-button" onClick={()=>switchMode('login')}>Back to login</button></div></div>;
- return <div className="auth-shell"><div className="auth-card"><section className="auth-form-side"><div className="auth-brand"><div className="auth-brand-mark">EG</div><div><b>EDGE GROW</b><small>CRM PLATFORM</small></div></div><span className="auth-eyebrow">{mode==='register'?'START YOUR BUSINESS WORKSPACE':'WELCOME BACK'}</span><h1>{mode==='register'?'Create your account':'Sign in to your workspace'}</h1><p className="auth-subtitle">{mode==='register'?'Register your business and get verified by email.':'Manage customers, leads and business growth in one place.'}</p>
- <form onSubmit={submit} className="auth-form">{step==='form'&&<>{mode==='register'&&<><label>Full name<input required value={form.name} onChange={e=>update('name',e.target.value)} placeholder="Your full name"/></label><label>Business name<input required value={form.businessName} onChange={e=>update('businessName',e.target.value)} placeholder="Your company name"/></label><label>Industry<select value={form.industry} onChange={e=>update('industry',e.target.value)}><option>Local Business</option><option>Real Estate</option><option>Healthcare</option><option>Education</option><option>Fitness</option><option>Other</option></select></label></>}<label>Email address<input type="email" required autoComplete="email" value={form.email} onChange={e=>update('email',e.target.value)} placeholder="you@company.com"/></label><label>Password<input type="password" required minLength={8} autoComplete={mode==='login'?'current-password':'new-password'} value={form.password} onChange={e=>update('password',e.target.value)} placeholder="At least 8 characters"/></label></>}
- {step==='otp'&&<><label>Email verification code<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={form.otp} onChange={e=>update('otp',e.target.value.replace(/\D/g,'').slice(0,6))} placeholder="Enter 6-digit OTP"/></label><p className="auth-otp-help">We sent a one-time code to {form.email}. It expires in 5 minutes.</p></>}
- {notice&&<div className="auth-notice">{notice}{devOtp&&<strong> Development OTP: {devOtp}</strong>}</div>}<button className="auth-submit" disabled={busy}>{busy?'Please wait…':step==='otp'?'Verify OTP':mode==='register'?'Create account':'Continue with email'}</button></form>
- {step==='form'&&<p className="auth-switch">{mode==='register'?'Already have an account?':'New to EDGE GROW?'} <button onClick={()=>switchMode(mode==='register'?'login':'register')}>{mode==='register'?'Sign in':'Register your business'}</button></p>}{step==='otp'&&<button className="auth-link-button" onClick={()=>{setStep('form');setNotice('')}}>Back</button>}
- <div className="auth-footnote"><ShieldCheck size={15}/> Protected business access · Email verification required</div></section><aside className="auth-promo"><div className="promo-orbit orbit-one"/><div className="promo-orbit orbit-two"/><div className="promo-content"><span>ONE PLATFORM. EVERY OPPORTUNITY.</span><h2>Build stronger customer relationships. Grow with confidence.</h2><p>Bring your clients, leads, conversations and team workflows together in one workspace.</p><div className="promo-stats"><div><b>01</b><small>Connect</small></div><div><b>02</b><small>Engage</small></div><div><b>03</b><small>Grow</small></div></div></div><small className="promo-copyright">© 2026 EDGE GROW CRM</small></aside></div></div>
+ if(mode==='register'&&step==='pending')return <div className="auth-shell"><div className="auth-card auth-status"><div className="auth-brand-mark">EG</div><span className="auth-eyebrow">EDGE GROW CRM</span><h1>Application submitted</h1><p>Your email has been verified. Your business account is waiting for Super Admin approval. We’ll enable access after review.</p><div className="auth-status-pill">Pending approval</div><button className="auth-link-button" onClick={()=>switchMode('login')}>Back to login</button></div></div>;
+
+ const isRegister=mode==='register';
+ const isForgot=mode==='forgot';
+ const isOtpStep=(mode==='register'&&step==='otp')||(mode==='login'&&step==='otp');
+ const isResetStep=isForgot&&step==='reset';
+
+ return <div className="auth-shell"><div className="auth-card"><section className="auth-form-side">
+  <div className="auth-brand"><div className="auth-brand-mark">EG</div><div><b>EDGE GROW</b><small>CRM PLATFORM</small></div></div>
+  <span className="auth-eyebrow">{isRegister?'START YOUR BUSINESS WORKSPACE':isForgot?'ACCOUNT RECOVERY':'WELCOME BACK'}</span>
+  <h1>{isRegister?'Create your account':isForgot?'Reset your password':'Sign in to your workspace'}</h1>
+  <p className="auth-subtitle">{isRegister?'Register your business and get verified by email.':isForgot?'Verify your email with a one-time code and choose a new password.':'Manage customers, leads and business growth in one place.'}</p>
+
+  {!isRegister&&!isForgot&&step==='form'&&<div className="auth-method-switch">
+   <button type="button" className={loginMethod==='password'?'selected':''} onClick={()=>{setLoginMethod('password');setNotice('')}}>Password login</button>
+   <button type="button" className={loginMethod==='otp'?'selected':''} onClick={()=>{setLoginMethod('otp');setNotice('')}}>Login with OTP</button>
+  </div>}
+
+  <form onSubmit={submit} className="auth-form">
+   {step==='form'&&<>
+    {isRegister&&<>
+     <label>Full name<input required value={form.name} onChange={e=>update('name',e.target.value)} placeholder="Your full name"/></label>
+     <label>Business name<input required value={form.businessName} onChange={e=>update('businessName',e.target.value)} placeholder="Your company name"/></label>
+     <label>Industry<select value={form.industry} onChange={e=>update('industry',e.target.value)}><option>Local Business</option><option>Real Estate</option><option>Healthcare</option><option>Education</option><option>Fitness</option><option>Other</option></select></label>
+    </>}
+    <label>Email address<input type="email" required autoComplete="email" value={form.email} onChange={e=>update('email',e.target.value)} placeholder="you@company.com"/></label>
+    {(isRegister||(!isForgot&&loginMethod==='password'))&&<label>Password<input type="password" required minLength={8} autoComplete={isRegister?'new-password':'current-password'} value={form.password} onChange={e=>update('password',e.target.value)} placeholder="At least 8 characters"/></label>}
+   </>}
+   {isOtpStep&&<>
+    <label>Email verification code<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={form.otp} onChange={e=>update('otp',e.target.value.replace(/\D/g,'').slice(0,6))} placeholder="Enter 6-digit OTP"/></label>
+    <p className="auth-otp-help">We sent a one-time code to {form.email}. It expires in 5 minutes.</p>
+   </>}
+   {isResetStep&&<>
+    <label>Password reset code<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={form.otp} onChange={e=>update('otp',e.target.value.replace(/\D/g,'').slice(0,6))} placeholder="Enter 6-digit OTP"/></label>
+    <label>New password<input type="password" required minLength={8} autoComplete="new-password" value={form.newPassword} onChange={e=>update('newPassword',e.target.value)} placeholder="At least 8 characters"/></label>
+    <p className="auth-otp-help">The reset code was sent to {form.email} and expires in 5 minutes.</p>
+   </>}
+   {notice&&<div className="auth-notice">{notice}{devOtp&&<strong> Development OTP: {devOtp}</strong>}</div>}
+   <button className="auth-submit" disabled={busy}>{busy?'Please wait…':isRegister?(step==='otp'?'Verify OTP':'Create account'):isForgot?(step==='reset'?'Reset password':'Send reset OTP'):step==='otp'?'Verify OTP':loginMethod==='otp'?'Send login OTP':'Continue with password'}</button>
+  </form>
+
+  {mode==='login'&&step==='form'&&loginMethod==='password'&&<p className="auth-switch"><button onClick={()=>switchMode('forgot')}>Forgot password?</button></p>}
+  {step==='form'&&!isForgot&&<p className="auth-switch">{isRegister?'Already have an account?':'New to EDGE GROW?'} <button onClick={()=>switchMode(isRegister?'login':'register')}>{isRegister?'Sign in':'Register your business'}</button></p>}
+  {(isOtpStep||isResetStep)&&<button className="auth-link-button" onClick={()=>{setStep('form');setNotice('');setDevOtp('');update('otp','')}}>Back</button>}
+  {isForgot&&step==='form'&&<button className="auth-link-button" onClick={()=>switchMode('login')}>Back to login</button>}
+  <div className="auth-footnote"><ShieldCheck size={15}/> Protected business access · Email verification required</div>
+ </section>
+ <aside className="auth-promo"><div className="promo-orbit orbit-one"/><div className="promo-orbit orbit-two"/><div className="promo-content"><span>ONE PLATFORM. EVERY OPPORTUNITY.</span><h2>Build stronger customer relationships. Grow with confidence.</h2><p>Bring your clients, leads, conversations and team workflows together in one workspace.</p><div className="promo-stats"><div><b>01</b><small>Connect</small></div><div><b>02</b><small>Engage</small></div><div><b>03</b><small>Grow</small></div></div></div><small className="promo-copyright">© 2026 EDGE GROW CRM</small></aside>
+ </div></div>;
 }
 createRoot(document.getElementById('root')).render(<AuthGate/>);
-
